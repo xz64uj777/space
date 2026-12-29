@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Run autopilot unit tests
+        run: node --experimental-strip-types --test src/game/autopilot.test.ts
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Build Android bundle
+        run: |
+          rm -rf dist-helios android/app/src/main/assets/www
+          npx vite build --config scripts/vite.standalone.config.ts
+          mkdir -p android/app/src/main/assets/www/assets
+          cp dist-helios/assets/* android/app/src/main/assets/www/assets/
+          sed 's|../assets/|./assets/|g' dist-helios/scripts/helios-standalone.html > android/app/src/main/assets/www/index.html
+
+      - name: Test Android bundle in browser
+        run: npm run test:android-bundle
+
+      - name: Upload browser test screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-bundle-e2e
+          path: test-results/
+          if-no-files-found: ignore

@@ -18,6 +18,7 @@ android/app/*.jks
 artifacts/
 attachments/
 public/downloads/
+test-results/
 
 *.log
 .env
