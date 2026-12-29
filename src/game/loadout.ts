@@ -41,7 +41,7 @@ export function sanitizeLoadout(raw: unknown): MissionConfig {
   const guidance: Guidance = r.guidance === "manual" ? "manual" : "auto";
   let scenario: ScenarioId = hasKey(SCENARIOS, r.scenario) ? r.scenario : "nominal";
   if (!scenarioAllowed(scenario, mission)) scenario = "nominal";
-  let contractId: ContractId | null = hasKey(CONTRACTS, r.contractId) ? r.contractId : null;
+  const contractId: ContractId | null = hasKey(CONTRACTS, r.contractId) ? r.contractId : null;
 
   // A selected contract is an authored challenge, not a loose collection of
   // toggles. Restore its canonical stack so a stale save cannot silently turn

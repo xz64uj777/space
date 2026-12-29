@@ -2842,7 +2842,7 @@ export function flightPath(sim: Sim): PredictedPath {
       coast = radialCoast(sim.x, sim.y, sim.vx, sim.vy, br, ox, oy);
     }
   }
-  let burn: PredictedPath["burn"] = [];
+  const burn: PredictedPath["burn"] = [];
   if (sim.enginesLit && sim.throttle > 0.05) {
     const alt = altitude(sim.x, sim.y);
     const th =

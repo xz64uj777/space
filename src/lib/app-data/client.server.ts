@@ -211,7 +211,9 @@ function tokenIdentityKey(token: string): string {
             .digest("base64url");
         }
       }
-    } catch {}
+    } catch {
+      // Not a JWT, or it has no usable subject claim.
+    }
   }
   return createHash("sha256").update(token).digest("base64url");
 }
