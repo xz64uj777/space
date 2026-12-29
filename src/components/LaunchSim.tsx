@@ -62,6 +62,7 @@ import {
   spendCredits,
   formatMoney,
   pilotLevel,
+  nextCareerMission,
   recordFlight,
   buyCore,
   CORE_PRICE,
@@ -257,15 +258,32 @@ export function LaunchSim() {
   const showDebrief = Boolean(hud?.ended) && !stayFlying;
   const ended = showDebrief ? hud!.ended : null;
   const flying = Boolean(hud && hud.phase !== "hangar" && !showDebrief);
-  const autoCoach = coachActive(opts, profile.successfulFlights);
+  const autoCoach = coachActive(opts, profile.successfulFlights, config.mission);
   const showCoach = coachAsk === true || (coachAsk !== false && autoCoach);
   const toggleCoach = () => setCoachAsk(showCoach ? false : true);
   const liveLesson = hud ? nextLesson(hud) : null;
 
   useEffect(() => {
     if (!showCoach || !liveLesson) return;
-    setCoachLog((log) => (log.some((l) => l.id === liveLesson.id) ? log : [...log, liveLesson]));
-  }, [showCoach, liveLesson?.id]);
+    setCoachLog((log) => {
+      const i = log.findIndex((l) => l.id === liveLesson.id);
+      if (i < 0) return [...log, liveLesson];
+      const prev = log[i];
+      if (
+        prev.title === liveLesson.title &&
+        prev.body === liveLesson.body &&
+        prev.cue === liveLesson.cue &&
+        prev.n === liveLesson.n &&
+        prev.of === liveLesson.of &&
+        prev.guide === liveLesson.guide
+      ) {
+        return log;
+      }
+      const next = log.slice();
+      next[i] = liveLesson;
+      return next;
+    });
+  }, [showCoach, liveLesson]);
 
   useEffect(() => {
     if (!coachFollow.current) return;
@@ -546,6 +564,7 @@ function Hangar({
       if (importRef.current) importRef.current.value = "";
     }
   };
+  const nextCareer = opts.gameMode === "career" ? nextCareerMission(profile) : null;
   const yard = stackPrice(config);
   const needCores = specOf(config).cores;
   const shortCores = opts.gameMode === "career" && profile.cores < needCores;
@@ -682,6 +701,7 @@ function Hangar({
                   return {
                     id,
                     title: MISSIONS[id].name,
+                    badge: id === nextCareer ? "Try next" : undefined,
                     meta: best ? `${best.medal} · ${best.score}` : profile.completed.includes(id) ? "Cleared" : undefined,
                   };
                 })}
@@ -769,7 +789,7 @@ function Hangar({
               {saveNotice && <p className="mt-2 text-xs leading-snug text-muted">{saveNotice}</p>}
             </div>
 
-            <Field label="Game mode" hint={opts.gameMode === "career" ? "Every mission is open. Career still keeps your record and pays the company." : "Every mission is open. Flights still go in your log."}>
+            <Field label="Game mode" hint={opts.gameMode === "career" ? "Every mission is open. Career still keeps your record, pays the company, and marks your next mission." : "Every mission is open. Flights still go in your log."}>
               <Tiles
                 value={opts.gameMode}
                 cols={2}
@@ -1089,7 +1109,7 @@ function Tiles<T extends string>({
   onChange,
   cols,
 }: {
-  items: { id: T; title: string; disabled?: boolean; meta?: string }[];
+  items: { id: T; title: string; disabled?: boolean; badge?: string; meta?: string }[];
   value: T;
   onChange: (id: T) => void;
   cols?: 2 | 3;
@@ -1116,6 +1136,11 @@ function Tiles<T extends string>({
               <span>{it.title}</span>
               {it.disabled ? <Lock className="size-3.5 shrink-0" /> : null}
             </span>
+            {it.badge ? (
+              <span className="mt-1 inline-block rounded-sm border border-accent/50 bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] font-normal tracking-wider text-accent uppercase">
+                {it.badge}
+              </span>
+            ) : null}
             {it.meta ? <span className="mt-1 block font-mono text-[10px] font-normal tracking-wide text-subtle uppercase">{it.meta}</span> : null}
           </button>
         );
@@ -1946,7 +1971,7 @@ function CoachCard({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 font-mono text-xs tracking-[0.16em] text-subtle uppercase">
             <CircleHelp className="size-3.5" />
-            Coach {index + 1}/{Math.max(1, count)}
+            {lesson.guide ? `Coach · Step ${lesson.n}/${lesson.of}` : `Coach ${index + 1}/${Math.max(1, count)}`}
           </div>
           <button
             type="button"

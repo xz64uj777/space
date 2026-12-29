@@ -321,6 +321,16 @@ export type HudSnapshot = {
   fairingOn: boolean;
   payloadDeployed: boolean;
   moonAscent: boolean;
+  /** True once the active Moon mission has touched down. */
+  moonLanded: boolean;
+  /** Height above the lunar surface, meters. */
+  moonAlt: number;
+  /** Spacewalk stop index: 0 = first stop, 1 = second stop. */
+  evaStep: number;
+  /** Spacewalk leg: outbound to a worksite or back to the hatch. */
+  evaPhase: "out" | "return";
+  /** Seconds held at the current spacewalk worksite. */
+  evaHold: number;
 };
 
 export type Actions = {

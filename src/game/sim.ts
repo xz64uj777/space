@@ -2653,6 +2653,7 @@ export function snapshot(sim: Sim): HudSnapshot {
         return Math.hypot(sim.vx - stVx, sim.vy - stVy);
       })()
     : null;
+  const moonAlt = Math.hypot(sim.x - MOON_A, sim.y) - MOON_R;
   let fuelName = sim.payloadKind === "tug" ? "Lunar Tug" : "Upper";
   let fuelFrac = sim.upper.prop / sim.upper.propMax;
   let missionProgress = 0;
@@ -2749,6 +2750,11 @@ export function snapshot(sim: Sim): HudSnapshot {
     fairingOn: !sim.fairingJettisoned,
     payloadDeployed: sim.payloadDeployed,
     moonAscent: sim.moonLanded && sim.config.mission === "home" && sim.phase === "lunar" && sim.clamps,
+    moonLanded: sim.moonLanded,
+    moonAlt,
+    evaStep: sim.evaStep,
+    evaPhase: sim.evaPhase,
+    evaHold: sim.evaHold,
   };
 }
 

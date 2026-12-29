@@ -148,6 +148,11 @@ function makeHud(overrides: Partial<HudSnapshot> = {}): HudSnapshot {
     fairingOn: false,
     payloadDeployed: false,
     moonAscent: false,
+    moonLanded: false,
+    moonAlt: 0,
+    evaStep: 0,
+    evaPhase: "out",
+    evaHold: 0,
     ...overrides,
   };
 }
