@@ -303,21 +303,56 @@ test("cli: a non-game with a compliant card passes", () => {
 
 // --- the prompts are the only enforcement here, so pin them to the code ---
 
-const readDoc = (rel) => readFileSync(join(TEMPLATE_ROOT, rel), "utf8");
-const hasDoc = (rel) => existsSync(join(TEMPLATE_ROOT, rel));
-const missingDocs = (rels) => [...new Set(rels)].filter((rel) => !hasDoc(rel));
+// Workspace prose is not part of every checkout (CI has no .grok/ or AGENTS.md),
+// so the doc tests below run against these small fixtures when it is absent.
+const DOC_FIXTURES = {
+  ".grok/skills/og/SKILL.md": `# OG skill (fixture)
 
-test("SKILL.md and AGENTS.md name the marker path and bound this script uses", (t) => {
-  const docs = [".grok/skills/og/SKILL.md", "AGENTS.md"];
-  const missing = missingDocs(docs);
-  if (missing.length) {
-    t.skip(`workspace docs are not part of this checkout: ${missing.join(", ")}`);
-    return;
+## Brand-asset pass:
+
+Never wait on the brand task: no \`wait_tasks\`, no \`get_task_output\`.
+Check the assets on disk:
+
+    node scripts/brand-check.mjs --game --root /workspace
+
+The brand task writes /workspace/.grok/og-pending and removes it when done.
+A leftover marker goes stale after 10 minutes.
+
+## Hand-over
+
+Finish the card, then hand it over.
+`,
+  "AGENTS.md": `# Agents (fixture)
+
+6. **Brand-asset pass**: Never wait on the brand task: no \`wait_tasks\`, no \`get_task_output\`. The marker is /workspace/.grok/og-pending and goes stale after 10 minutes.
+7. Finish.
+`,
+};
+
+const readDoc = (rel, root = TEMPLATE_ROOT) => readFileSync(join(root, rel), "utf8");
+const hasDoc = (rel, root = TEMPLATE_ROOT) => existsSync(join(root, rel));
+const missingDocs = (rels, root = TEMPLATE_ROOT) =>
+  [...new Set(rels)].filter((rel) => !hasDoc(rel, root));
+
+function makeDocFixture() {
+  const root = mkdtempSync(join(tmpdir(), "brand-check-docs-"));
+  for (const [rel, text] of Object.entries(DOC_FIXTURES)) {
+    mkdirSync(join(root, dirname(rel)), { recursive: true });
+    writeFileSync(join(root, rel), text);
   }
+  return root;
+}
+
+const docsRootFor = (rels) =>
+  missingDocs(rels).length === 0 ? TEMPLATE_ROOT : makeDocFixture();
+
+test("SKILL.md and AGENTS.md name the marker path and bound this script uses", () => {
+  const docs = [".grok/skills/og/SKILL.md", "AGENTS.md"];
+  const root = docsRootFor(docs);
   // Prose wraps, so the minute count may straddle a line break.
   const bound = new RegExp(`${OG_PENDING_MAX_AGE_MS / 60_000}\\s+minutes`);
   for (const rel of docs) {
-    const doc = readDoc(rel);
+    const doc = readDoc(rel, root);
     assert.ok(doc.includes(`/workspace/${OG_PENDING_REL_PATH}`), `${rel}: marker path`);
     assert.ok(bound.test(doc), `${rel}: staleness bound`);
   }
@@ -341,8 +376,8 @@ const PROHIBITION_SECTIONS = [
   },
 ];
 
-function prohibitionSection({ rel, label, from, until }) {
-  const doc = readDoc(rel);
+function prohibitionSection({ rel, label, from, until }, root = TEMPLATE_ROOT) {
+  const doc = readDoc(rel, root);
   const start = doc.indexOf(from);
   assert.notEqual(start, -1, `${rel}: ${label} moved — no "${from.trim()}"`);
   const rest = doc.slice(start + from.length);
@@ -351,12 +386,8 @@ function prohibitionSection({ rel, label, from, until }) {
   return (from + (end === -1 ? rest : rest.slice(0, end))).replace(/[`*]/g, "").replace(/\s+/g, " ");
 }
 
-test("the sections that own the brand-task prohibition never affirm a wait", (t) => {
-  const missing = missingDocs(PROHIBITION_SECTIONS.map((section) => section.rel));
-  if (missing.length) {
-    t.skip(`workspace docs are not part of this checkout: ${missing.join(", ")}`);
-    return;
-  }
+test("the sections that own the brand-task prohibition never affirm a wait", () => {
+  const root = docsRootFor(PROHIBITION_SECTIONS.map((section) => section.rel));
   // Pinned on the shape of the prohibition, not on a negation being somewhere
   // nearby: "So: wait_tasks before the final verify, but never get_task_output"
   // keeps a negation in the sentence while instructing exactly the wait.
@@ -364,7 +395,7 @@ test("the sections that own the brand-task prohibition never affirm a wait", (t)
   const negation = /\b(?:no|never|not|don['’]t)$/i;
   for (const section of PROHIBITION_SECTIONS) {
     const where = `${section.rel} ${section.label}`;
-    const prose = prohibitionSection(section);
+    const prose = prohibitionSection(section, root);
     const mentions = [...prose.matchAll(/wait_tasks|get_task_output/g)];
     assert.ok(mentions.length >= 2, `${where}: the prohibition itself went missing`);
     for (const match of mentions) {
@@ -375,12 +406,9 @@ test("the sections that own the brand-task prohibition never affirm a wait", (t)
   }
 });
 
-test("SKILL.md tells the pass to self-check with the flag this CLI accepts", (t) => {
-  if (!hasDoc(".grok/skills/og/SKILL.md")) {
-    t.skip("og skill docs are not part of this checkout");
-    return;
-  }
-  const skill = readDoc(".grok/skills/og/SKILL.md");
+test("SKILL.md tells the pass to self-check with the flag this CLI accepts", () => {
+  const root = docsRootFor([".grok/skills/og/SKILL.md"]);
+  const skill = readDoc(".grok/skills/og/SKILL.md", root);
   const invocations = skill.match(/node scripts\/brand-check\.mjs[^\n`]*/g) ?? [];
   assert.ok(invocations.length > 0);
   for (const line of invocations) {

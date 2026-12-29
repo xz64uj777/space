@@ -164,13 +164,41 @@ test("cli: relative paths follow the script's root, not the caller's cwd", () =>
   assert.equal(existsSync(join(root, "public/og.jpg")), false);
 });
 
-test("every hand-over the og skill prints is one this script accepts", (t) => {
+// The og skill docs are not part of every checkout (CI has no .grok/), so the
+// doc test below uses a small fixture with the same hand-over commands.
+function makeSkillFixture() {
+  const skillDir = join(mkdtempSync(join(tmpdir(), "write-atomic-docs-")), ".grok/skills/og");
+  mkdirSync(join(skillDir, "references"), { recursive: true });
+  writeFileSync(
+    join(skillDir, "SKILL.md"),
+    `# OG skill (fixture)
+
+Hand over the share card and the X feed card:
+
+    node scripts/write-atomic.mjs /workspace/.grok/og.jpg.tmp public/og.jpg
+    node scripts/write-atomic.mjs /workspace/.grok/x-banner.jpg.tmp public/x-banner.jpg
+`,
+  );
+  writeFileSync(
+    join(skillDir, "references/site.md"),
+    `# Site contract (fixture)
+
+Hand over the site contract:
+
+    node scripts/write-atomic.mjs /workspace/.grok/site.json.tmp src/lib/og/site.json
+`,
+  );
+  return skillDir;
+}
+
+test("every hand-over the og skill prints is one this script accepts", () => {
   // The card and banner recipes live in the skill's references/, not SKILL.md.
-  const skillDir = join(TEMPLATE_ROOT, ".grok/skills/og");
-  if (!existsSync(join(skillDir, "SKILL.md")) || !existsSync(join(skillDir, "references"))) {
-    t.skip("og skill docs are not part of this checkout");
-    return;
-  }
+  const templateSkillDir = join(TEMPLATE_ROOT, ".grok/skills/og");
+  const skillDir =
+    existsSync(join(templateSkillDir, "SKILL.md")) &&
+    existsSync(join(templateSkillDir, "references"))
+      ? templateSkillDir
+      : makeSkillFixture();
   const docs = [
     join(skillDir, "SKILL.md"),
     ...readdirSync(join(skillDir, "references")).map((f) => join(skillDir, "references", f)),
