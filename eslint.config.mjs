@@ -10,10 +10,16 @@ export default tseslint.config(
   {
     ignores: [
       "dist/**",
+      "dist-helios/**",
       ".output/**",
       ".vercel/**",
       ".nitro/**",
+      ".tanstack/**",
       "node_modules/**",
+      "test-results/**",
+      "android/.gradle/**",
+      "android/app/build/**",
+      "android/app/src/main/assets/www/**",
       "src/routeTree.gen.ts",
     ],
   },
