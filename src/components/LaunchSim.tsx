@@ -499,8 +499,28 @@ function Hangar({
   const [reviewFlightId, setReviewFlightId] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [resetArmed, setResetArmed] = useState(false);
+  const [apkReady, setApkReady] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
   const reviewFlight = profile.history.find((f) => f.id === reviewFlightId) ?? null;
+
+  useEffect(() => {
+    if (isNativeApk()) return;
+    let alive = true;
+    // The APK is a build output (public/downloads is gitignored). Show the
+    // download only when the file is really served; a missing path can fall
+    // back to the app HTML, so ignore HTML replies.
+    fetch("/downloads/HeliosHeavy.apk", { method: "HEAD" })
+      .then((res) => {
+        const type = res.headers.get("content-type") ?? "";
+        if (alive) setApkReady(res.ok && !type.includes("text/html"));
+      })
+      .catch(() => {
+        if (alive) setApkReady(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const exportSave = () => {
     const blob = new Blob([exportProfileJson(profile)], { type: "application/json" });
@@ -667,9 +687,10 @@ function Hangar({
                 })}
               />
             </Field>
-            {!isNativeApk() && (
+            {apkReady && !isNativeApk() && (
               <a
                 href="/downloads/HeliosHeavy.apk"
+                download="HeliosHeavy.apk"
                 className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-border bg-surface px-3 text-sm font-medium text-fg"
               >
                 <Download className="size-4" />
@@ -1287,7 +1308,7 @@ function Hud({
       <div className="mt-3 flex max-w-full flex-wrap gap-2">
         <Chip label="Alt" value={fmtAlt(hud.alt)} hint="Height above sea level" />
         <Chip label="Speed" value={fmtSpeed(hud.speed)} hint="Inertial velocity" />
-        <Chip label="Pitch" value={`${hud.pitchDeg.toFixed(0)}°`} hint="90° is vertical, 0° is level" />
+        <Chip label="Pitch" value={`${hud.pitchDeg.toFixed(0)}°`} hint="Nose angle above the horizon. 90° is straight up, 0° is level." />
         <Chip label="Cam" value={camLabel(hud.camera)} hint="Cam cycles Ship, boosters, Earth." />
         <Chip label="Warp" value={`${fmtWarp(hud.timeScale)}`} hint="Time acceleration. Tap Warp to cycle 1× 2× 4× 8×…" />
         {!slim && <Chip label="Prograde" value={`${hud.progradePitchDeg.toFixed(0)}°`} hint="Direction the vehicle is actually moving" />}
@@ -1506,16 +1527,26 @@ function TempGauge({ heat, norm }: { heat: number; norm: number }) {
 }
 
 function PitchTape({ pitchDeg, progradePitchDeg }: { pitchDeg: number; progradePitchDeg: number }) {
-  const clamped = Math.max(-20, Math.min(100, pitchDeg));
-  const frac = (clamped + 20) / 120;
-  const prograde = Math.max(-20, Math.min(100, progradePitchDeg));
-  const proFrac = (prograde + 20) / 120;
-  const horizon = 20 / 120;
+  // Same convention as the Pitch chip: +90 = straight up, 0 = horizon,
+  // -90 = straight down.
+  const clamped = Math.max(-90, Math.min(90, pitchDeg));
+  const frac = (clamped + 90) / 180;
+  const prograde = Math.max(-90, Math.min(90, progradePitchDeg));
+  const proFrac = (prograde + 90) / 180;
   return (
-    <div className="hidden w-24 flex-col items-center rounded-lg border border-border bg-bg/75 px-2 py-2 sm:flex">
+    <div
+      className="hidden w-24 flex-col items-center rounded-lg border border-border bg-bg/75 px-2 py-2 sm:flex"
+      title="Nose angle above the horizon. Diamond = nose, ring = prograde."
+    >
       <div className="font-mono text-xs tracking-[0.16em] text-subtle uppercase">Pitch</div>
       <div className="relative mt-1 h-16 w-full overflow-hidden rounded-sm bg-surface-2">
-        <div className="absolute right-0 left-0 h-px bg-muted" style={{ top: `${(1 - horizon) * 100}%` }} />
+        <div
+          className="absolute right-0 left-0 flex items-center gap-1"
+          style={{ top: "50%" }}
+        >
+          <div className="h-px flex-1 bg-muted" />
+          <span className="pr-1 font-mono text-[8px] leading-none text-subtle">0°</span>
+        </div>
         <div
           className="absolute left-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-fg bg-fg"
           style={{ top: `${(1 - frac) * 100}%` }}

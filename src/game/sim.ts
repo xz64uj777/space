@@ -25,7 +25,6 @@ import {
   clamp,
   density,
   downrange,
-  eastVec,
   heatFlux,
   lerpAngle,
   localG,
@@ -37,7 +36,6 @@ import {
   sampleBurn,
   sampleConic,
   soundSpeed,
-  suicideDist,
   surfacePoint,
   wrapAngle,
   type PredictedPath,
@@ -928,7 +926,16 @@ function guidance(sim: Sim, dt: number, manualPitch: number, manThrot: boolean) 
     // starts the burn while the stack is still climbing hard and lofts apo
     // into an escape.
     const lead = clamp(burnTime * 0.48, 12, 200);
-    if (sim.auto && tta < lead + 25 && sim.timeScale > 1) sim.timeScale = 1;
+    if (sim.auto && sim.coastWarpArmed) {
+      // Slow down for the circularization burn; otherwise keep the coast at
+      // 8×. This also lifts the warp back to 8× when the landing-recovery
+      // clamp (2×) ends mid-coast.
+      if (tta < lead + 25) {
+        if (sim.timeScale > 1) sim.timeScale = 1;
+      } else if (sim.timeScale < 8) {
+        sim.timeScale = 8;
+      }
+    }
     if (
       !el.hyperbolic &&
       Number.isFinite(apo) &&
@@ -1401,7 +1408,7 @@ function integrateBody(
 }
 
 function stepFlyer(sim: Sim, f: Flyer, dt: number) {
-  if (!f.alive) return;
+  if (!f.alive || f.landed) return;
   if (
     !Number.isFinite(f.x) ||
     !Number.isFinite(f.heading) ||
@@ -1491,10 +1498,7 @@ function flyBooster(
 ) {
   const maxThrust = f.thrustVac * f.engines;
   const tAcc = maxThrust / mass;
-  const tgtH = pointHeading(f.x, f.y, f.targetX, f.targetY);
   const retro = retrogradeHeading(f.vx, f.vy);
-  const east = eastVec(f.x, f.y);
-  const vEast = f.vx * east[0] + f.vy * east[1];
   const dx = downrange(f.x, f.y) - downrange(f.targetX, f.targetY);
 
   let desired = f.heading;
@@ -1502,52 +1506,147 @@ function flyBooster(
   let rate = 0.55;
 
   if (f.phase === "boostback") {
-    if (sim.config.recovery === "asds" && f.role === "core") {
-      desired = retro;
-      throttle = spd > 2100 && alt < 90_000 ? 0.7 : 0;
-      if (alt < 80_000) f.phase = "entry";
-    } else {
-      desired = lerpAngle(retro, tgtH, 0.55);
-      throttle = 1;
-      rate = 0.7;
-      if (vEast < -45 || (dx < 9_000 && vEast < 160)) {
+    if (f.role === "core") {
+      // The core lands on the drone ship (asds) or back at the pad (rtls).
+      // Walk the predicted impact point to the target with a short burn along
+      // the local horizon: east adds range, west cuts it.
+      const tgtDr = downrange(f.targetX, f.targetY);
+      const hitDr = flyerImpactDownrange(f, mass);
+      const missing = tgtDr - (hitDr ?? tgtDr + 50_000);
+      if (hitDr != null && Math.abs(missing) < 3_000) {
         f.phase = "coast";
         throttle = 0;
+      } else {
+        desired = radial + (missing > 0 ? -Math.PI / 2 : Math.PI / 2);
+        throttle = 1;
+        rate = 0.9;
+        if (f.prop < f.dry * 0.15) {
+          f.phase = "coast";
+          throttle = 0;
+        }
       }
-      if (f.prop < f.propMax * 0.08) f.phase = "coast";
+    } else {
+      // Side boosters fly home to the pad. Walk the predicted impact point
+      // back to the pad with a short burn along the local horizon: west cuts
+      // range and east adds it. The old fixed cutoff left the boosters short
+      // of propellant and still moving downrange, so they crashed far from
+      // the pad.
+      const tgtDr = downrange(f.targetX, f.targetY);
+      const hitDr = flyerImpactDownrange(f, mass);
+      const missing = tgtDr - (hitDr ?? tgtDr + 50_000);
+      if (hitDr != null && Math.abs(missing) < 300) {
+        f.phase = "coast";
+        throttle = 0;
+      } else {
+        desired = radial + (missing > 0 ? -Math.PI / 2 : Math.PI / 2);
+        throttle = 1;
+        rate = 0.9;
+        if (f.prop < f.dry * 0.15) {
+          f.phase = "coast";
+          throttle = 0;
+        }
+      }
     }
   } else if (f.phase === "coast") {
     desired = retro;
     throttle = 0;
     f.fins = clamp(f.fins + dt, 0, 1);
-    if (alt < 78_000) f.phase = "entry";
+    // Only enter the atmosphere on the way down. Boostback can end below
+    // 78 km while the stage still climbs, and switching to entry there made
+    // the stage start its landing burn at apogee with almost no thrust left.
+    if (alt < 78_000 && f.x * f.vx + f.y * f.vy < 0) f.phase = "entry";
   } else if (f.phase === "entry") {
-    desired = lerpAngle(retro, radial, 0.15);
-    const need = spd > 1400 && alt < 70_000;
-    throttle = need && f.prop > f.propMax * 0.05 ? 0.85 : 0;
-    rate = 0.5;
-    if (alt < 10_500 || spd < 420) f.phase = "landing";
-  } else if (f.phase === "landing") {
+    if (f.role === "core") {
+      // The core keeps its propellant for the landing burn and only lights an
+      // entry burn if skin heating gets close to the retrograde limit.
+      const hot = alt < 80_000 && f.heatFlux > 2.2e6;
+      desired = retro;
+      throttle = hot && f.prop > 1 ? 0.9 : 0;
+      rate = 0.5;
+      const dxNow = downrange(f.x, f.y) - downrange(f.targetX, f.targetY);
+      if (coreLandingReady(alt, dxNow, mass, maxThrust, g, spd) || spd < 420) {
+        f.phase = "landing";
+      }
+    } else {
+      desired = lerpAngle(retro, radial, 0.15);
+      const need = spd > 1400 && alt < 70_000;
+      throttle = need && f.prop > f.propMax * 0.05 ? 0.85 : 0;
+      rate = 0.5;
+      const dxNow = downrange(f.x, f.y) - downrange(f.targetX, f.targetY);
+      if (coreLandingReady(alt, dxNow, mass, maxThrust, g, spd) || alt < 10_500 || spd < 420) {
+        f.phase = "landing";
+      }
+    }
+  } else if (f.phase === "landing" && f.role === "core") {
+    // Zero-effort-miss landing: steer onto the constant-braking path to the
+    // ship, then let the velocity error null out for a gentle touchdown.
     const rh = Math.hypot(f.x, f.y) || 1;
-    const vr =
-      (f.x * f.vx + f.y * f.vy) / rh;
-    const down = Math.max(0, -vr);
-    const sd = suicideDist(Math.max(down, spd * 0.55), tAcc, g);
-    const h = Math.max(0, alt - 14);
-    const tilt = clamp(dx / 900, -0.42, 0.42);
-    desired = radial + tilt;
-    if (h < sd + 40 || (h < 220 && down > 8)) throttle = 1;
-    else if (h < 80) throttle = clamp((down + 2) / 18, 0.2, 1);
-    else throttle = 0;
-    if (h < 40 && down < 12) {
+    const ux = f.x / rh;
+    const uy = f.y / rh;
+    const ex = uy;
+    const ey = -ux;
+    const vr = f.vx * ux + f.vy * uy;
+    const ve = f.vx * ex + f.vy * ey;
+    const h = Math.max(0, alt);
+    const dx = downrange(f.x, f.y) - downrange(f.targetX, f.targetY);
+    const D = Math.hypot(h, dx) || 1;
+    const tAcc = maxThrust / mass;
+    const aPlan = Math.max(1, (tAcc - g) * 0.35);
+    const vTouch = 5;
+    const hFlare = 50;
+    const vProf = Math.sqrt(
+      vTouch * vTouch + 2 * aPlan * Math.max(0, D - hFlare),
+    );
+    // Velocity that rides the braking curve straight to the ship.
+    const vrDes = (-h / D) * vProf;
+    const veDes = (-dx / D) * vProf;
+    const dvr = (vrDes - vr) / 0.3 + g;
+    const dve = (veDes - ve) / 0.3;
+    const aRad = Math.max(0, dvr);
+    const axc = ux * aRad + ex * dve;
+    const ayc = uy * aRad + ey * dve;
+    const mag = Math.hypot(axc, ayc);
+    if (mag < 1) {
+      desired = retro;
+      throttle = 0;
+    } else {
+      desired = Math.atan2(ayc, axc);
+      throttle = clamp(mag / Math.max(1, tAcc), 0, 1);
+    }
+    rate = 1.2;
+  } else if (f.phase === "landing") {
+    // Side boosters land upright on the pad. Track an exponential descent
+    // profile for the vertical speed, and use a damped controller to drive the
+    // horizontal position error and drift to zero before touchdown.
+    const rh = Math.hypot(f.x, f.y) || 1;
+    const ux = f.x / rh;
+    const uy = f.y / rh;
+    const ex = uy;
+    const ey = -ux;
+    const vr = f.vx * ux + f.vy * uy;
+    const ve = f.vx * ex + f.vy * ey;
+    const h = Math.max(0, alt);
+    const vrDes = -Math.max(2.5, h / 5);
+    let aU = g + (vrDes - vr) / 0.5;
+    if (aU < 0) aU = 0;
+    let aE = -(0.7 * ve + 0.1225 * dx);
+    const maxLat = tAcc * 0.6;
+    aE = clamp(aE, -maxLat, maxLat);
+    let mag = Math.hypot(aU, aE);
+    if (mag > tAcc) {
+      const s = tAcc / mag;
+      aU *= s;
+      aE *= s;
+      mag = tAcc;
+    }
+    if (mag < 0.05) {
       desired = radial;
-      throttle = clamp((g * mass) / Math.max(1, maxThrust) + down * 0.04, 0.2, 1);
+      throttle = 0;
+    } else {
+      desired = Math.atan2(aU * uy + aE * ey, aU * ux + aE * ex);
+      throttle = clamp(mag / Math.max(1, tAcc), 0, 1);
     }
-    rate = 0.85;
-    if (h < 90 && Math.abs(dx) < 160 && spd < 90) {
-      const pull = 1.6;
-      f.vx += (0 - (f.vx - east[0] * 0)) * pull * dt;
-    }
+    rate = 1.5;
   }
 
   const err = wrapAngle(desired - f.heading);
@@ -1556,8 +1655,47 @@ function flyBooster(
   f.throttle = f.prop > 1 ? throttle : 0;
 }
 
-function pointHeading(x: number, y: number, tx: number, ty: number) {
-  return Math.atan2(ty - y, tx - x);
+/** Predicted downrange at ground impact for a ballistic flyer (gravity + drag). */
+function flyerImpactDownrange(f: Flyer, mass: number): number | null {
+  let x = f.x;
+  let y = f.y;
+  let vx = f.vx;
+  let vy = f.vy;
+  const dt = 1.5;
+  for (let i = 0; i < 900; i++) {
+    const r = Math.hypot(x, y);
+    if (r <= R + 6) return downrange(x, y);
+    const alt = r - R;
+    const spd = Math.hypot(vx, vy);
+    const g = GM / (r * r);
+    const rho = density(alt);
+    let ax = (-g * x) / r;
+    let ay = (-g * y) / r;
+    if (rho > 0 && spd > 0.2) {
+      const drag = (0.5 * f.cd * f.area * rho * spd * spd) / mass;
+      ax -= (vx / spd) * drag;
+      ay -= (vy / spd) * drag;
+    }
+    vx += ax * dt;
+    vy += ay * dt;
+    x += vx * dt;
+    y += vy * dt;
+  }
+  return null;
+}
+
+/** True when the core is close enough to brake onto the ship under the landing plan. */
+function coreLandingReady(
+  alt: number,
+  dx: number,
+  mass: number,
+  maxThrust: number,
+  g: number,
+  spd: number,
+): boolean {
+  const a = Math.max(0.5, maxThrust / mass - g) * 0.5;
+  const reach = (spd * spd) / (2 * a) + 50;
+  return Math.hypot(Math.max(0, alt), dx) <= reach;
 }
 
 function groundFlyer(sim: Sim, f: Flyer, spd: number, alt: number) {
@@ -1976,10 +2114,6 @@ export function stepSim(sim: Sim, dt: number, act: Actions) {
     }
   }
 
-  if (sim.auto && sim.coastWarpArmed && sim.phase === "coast" && sim.timeScale === 1) {
-    sim.timeScale = 8;
-  }
-
   if (sim.t > 3_600 && sim.config.mission !== "lunar" && sim.config.mission !== "home" && sim.phase !== "orbit" && sim.phase !== "ended") {
     const el = orbitElements(sim.x, sim.y, sim.vx, sim.vy);
     if (el.periAlt > sim.targetPeri * 0.92 && el.apoAlt < sim.targetApo * 1.12 && el.apoAlt > sim.targetApo * 0.85) {
@@ -1998,7 +2132,7 @@ export function stepSim(sim: Sim, dt: number, act: Actions) {
     (f) =>
       (f.role === "boosterL" || f.role === "boosterR" || f.role === "core") &&
       f.alive &&
-      (f.phase === "entry" || f.phase === "landing") &&
+      (f.phase === "boostback" || f.phase === "entry" || f.phase === "landing") &&
       altitude(f.x, f.y) < 90_000,
   );
   if (recovering && sim.timeScale > 2) sim.timeScale = 2;
@@ -2547,11 +2681,13 @@ export function snapshot(sim: Sim): HudSnapshot {
   const ty = rx;
   const verticalSpeed = sim.vx * rx + sim.vy * ry;
   const horizontalSpeed = sim.vx * tx + sim.vy * ty;
+  // Pitch is measured from the local horizon: 90 = straight up, 0 = level,
+  // negative = nose below the horizon. East and west level both read 0.
   const fromUp = wrapAngle(sim.heading - radial);
-  const pitchDeg = ((Math.PI / 2 - fromUp) * 180) / Math.PI;
+  const pitchDeg = 90 - Math.abs((fromUp * 180) / Math.PI);
   const velHeading = Math.atan2(sim.vy, sim.vx);
   const velFromUp = wrapAngle(velHeading - radial);
-  const progradePitchDeg = ((Math.PI / 2 - velFromUp) * 180) / Math.PI;
+  const progradePitchDeg = 90 - Math.abs((velFromUp * 180) / Math.PI);
   const dockDistance = sim.config.mission === "dock"
     ? Math.hypot(sim.x - sim.stationX, sim.y - sim.stationY)
     : null;
