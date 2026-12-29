@@ -29,6 +29,10 @@ jobs:
         run: npm ci
       - name: Build static app
         run: npx vite build --config scripts/vite.standalone.config.ts
+      - name: Prepare Pages root
+        run: |
+          cp dist-helios/scripts/helios-standalone.html dist-helios/index.html
+          sed -i 's#../assets/#./assets/#g' dist-helios/index.html
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
