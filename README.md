@@ -13,6 +13,10 @@ npm run dev
 
 Open the local dev server. Autopilot is the G key. Pitch is A and D. Throttle is W and S.
 
+## GitHub Pages
+
+The `main` branch deploys the standalone browser game to GitHub Pages using GitHub Actions. The static build does not include server-side features such as authentication or database-backed services.
+
 ## Android
 
 The signing key is not in this repo. Copy `android/keystore.properties.example` to `android/keystore.properties` and point it at your own `android/app/helios.jks`.
