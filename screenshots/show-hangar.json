@@ -1,0 +1,36 @@
+{
+  "url": "http://127.0.0.1:8080/",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "Helios Heavy",
+      "hasCanvas": true,
+      "bodyTextLen": 135,
+      "bodyTextHash": "4d27e4a7054c047c7a4a04fa30728ab6ec100efca56ef9a35e83123755c26369",
+      "bodyTextPrefix": "LUMEN DYNAMICS · LC-7 Orbit insert · Helios Heavy · LEO 250 km L",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/show-hangar.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "Helios Heavy",
+      "hasCanvas": true,
+      "bodyTextLen": 135,
+      "bodyTextHash": "4d27e4a7054c047c7a4a04fa30728ab6ec100efca56ef9a35e83123755c26369",
+      "bodyTextPrefix": "LUMEN DYNAMICS · LC-7 Orbit insert · Helios Heavy · LEO 250 km L",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/show-hangar-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/show-hangar.json"
+}
