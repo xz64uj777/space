@@ -5,6 +5,14 @@ export type Destination = "leo250" | "leo400" | "gto" | "luna";
 export type Guidance = "auto" | "manual";
 export type FollowId = "stack" | "boosterL" | "boosterR" | "core" | "earth";
 export type MissionId = "leo" | "deploy" | "dock" | "gto" | "lunar" | "home" | "eva" | "capture" | "repair";
+export type PracticeId =
+  | "dock-final"
+  | "lunar-burn"
+  | "eva-bag"
+  | "eva-antenna"
+  | "capture-grapple"
+  | "repair-near"
+  | "repair-far";
 export type ScenarioId = "nominal" | "engine-out" | "prop-leak" | "rcs-degraded";
 export type ContractId = "engine-out-orbit" | "leaky-relay" | "degraded-dock" | "manual-orbit" | "heavy-gto";
 export type TankSize = "small" | "std" | "heavy";
@@ -126,6 +134,8 @@ export type EndState = {
 
 export type Sim = {
   config: MissionConfig;
+  /** Set when the flight started from a practice start. */
+  practice: PracticeId | null;
   phase: SimPhase;
   ended: EndState | null;
   t: number;
@@ -295,6 +305,7 @@ export type HudSnapshot = {
   fuelName: string;
   fuelFrac: number;
   mission: MissionId;
+  practice: PracticeId | null;
   objective: string;
   body: "earth" | "moon";
   apStatus: string;

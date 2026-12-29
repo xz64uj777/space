@@ -8,6 +8,7 @@ import {
   applyCamZoom,
   beginLaunch,
   beginLunarAscent,
+  beginPractice,
   beginSpacewalk,
   createSim,
   engineCount,
@@ -17,7 +18,7 @@ import {
 } from "./sim";
 import { clearFlight, loadFlight, saveFlight } from "./persist";
 import { hostBack, hostPause } from "./host";
-import type { HudSnapshot, MissionConfig, Sim } from "./types";
+import type { HudSnapshot, MissionConfig, PracticeId, Sim } from "./types";
 
 export class LaunchGame {
   sim: Sim;
@@ -174,6 +175,16 @@ export class LaunchGame {
     }
     this.sim.hangarOpen = false;
     beginSpacewalk(this.sim);
+    this.audio.beep();
+    haptic("medium");
+    saveFlight(this.sim);
+  }
+
+  practice(id: PracticeId) {
+    this.audio.unlock();
+    this.lastCount = 99;
+    this.sim = createSim(this.config);
+    beginPractice(this.sim, id);
     this.audio.beep();
     haptic("medium");
     saveFlight(this.sim);

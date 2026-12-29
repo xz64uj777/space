@@ -45,6 +45,7 @@ function makeHud(overrides: Partial<HudSnapshot> = {}): HudSnapshot {
     fuelName: "",
     fuelFrac: 0.5,
     mission: "leo",
+    practice: null,
     objective: "",
     body: "earth",
     apStatus: "",

@@ -48,6 +48,7 @@ import type {
   FuelBar,
   HudSnapshot,
   MissionConfig,
+  PracticeId,
   Sim,
   Stage,
 } from "./types";
@@ -110,6 +111,7 @@ export function createSim(cfg: MissionConfig): Sim {
   const stR = R + 400_000;
   return {
     config: { ...cfg, build: { ...cfg.build } },
+    practice: null,
     phase: "hangar",
     ended: null,
     t: -6,
@@ -635,6 +637,155 @@ export function beginSpacewalk(sim: Sim) {
 
 export function abortToHangar(sim: Sim, cfg: MissionConfig): Sim {
   return createSim(cfg);
+}
+
+function snapPracticeCamera(sim: Sim, zoom: number) {
+  sim.cam.x = sim.x;
+  sim.cam.y = sim.y;
+  sim.cam.vis = zoom;
+  sim.cam.zoomVis = zoom;
+  sim.cam.zoomMul = zoom / 310;
+  sim.cam.roll = 0;
+}
+
+function clearPracticeStages(sim: Sim) {
+  sim.boosterL.attached = false;
+  sim.boosterR.attached = false;
+  sim.core.attached = false;
+  sim.core.prop = 0;
+  sim.fairingJettisoned = true;
+  sim.fairingMass = 0;
+  sim.enginesLit = false;
+  sim.throttle = 0;
+  sim.throttleHold = false;
+  sim.clamps = false;
+  sim.strongback = 0;
+  sim.flyers = [];
+  sim.trail = [];
+  sim.events = [];
+  sim.lastEvent = "PRACTICE";
+  sim.eventFlash = 0;
+  sim.q = 0;
+  sim.heatFlux = 0;
+  sim.heatLoad = 0;
+  sim.maxQ = 0;
+  sim.maxQCalled = false;
+  sim.upperIgniteAt = 0;
+  sim.stageLockUntil = 0;
+  sim.deployTimer = 0;
+  sim.coastWarpArmed = false;
+  sim.landings = 0;
+  sim.landingGoal = 0;
+  sim.paused = false;
+  sim.timeScale = 1;
+  sim.hangarOpen = false;
+  sim.t = 0;
+}
+
+/** Start a normal flight near a hard step. Practice flights are not recorded. */
+export function beginPractice(sim: Sim, id: PracticeId) {
+  if (sim.phase !== "hangar") return;
+  const mission = sim.config.mission;
+  const valid =
+    (id === "dock-final" && mission === "dock") ||
+    (id === "lunar-burn" && mission === "lunar") ||
+    ((id === "eva-bag" || id === "eva-antenna") && mission === "eva") ||
+    (id === "capture-grapple" && mission === "capture") ||
+    ((id === "repair-near" || id === "repair-far") && mission === "repair");
+  if (!valid) return;
+  sim.practice = id;
+
+  if (id === "dock-final") {
+    const stationR = Math.hypot(sim.stationX, sim.stationY) || R + 400_000;
+    const stationAng = Math.atan2(sim.stationY, sim.stationX);
+    const alt = stationR - R;
+    const ang = stationAng + 300 / stationR;
+    const speed = Math.sqrt(GM / stationR);
+    const east = ang - Math.PI / 2;
+    clearPracticeStages(sim);
+    sim.phase = "orbit";
+    sim.body = "earth";
+    sim.x = Math.cos(ang) * stationR;
+    sim.y = Math.sin(ang) * stationR;
+    sim.vx = Math.cos(east) * speed;
+    sim.vy = Math.sin(east) * speed;
+    sim.heading = east;
+    sim.omega = 0;
+    sim.upper.prop = sim.upper.propMax * 0.2;
+    sim.docked = false;
+    sim.peakAlt = alt;
+    sim.peakSpeed = speed;
+    sim.objective = "Practice · Final dock";
+    sim.apStatus = sim.auto ? "final approach" : "";
+    snapPracticeCamera(sim, 900);
+    event(sim, "PRACTICE · FINAL DOCK");
+    return;
+  }
+
+  if (id === "lunar-burn") {
+    clearPracticeStages(sim);
+    sim.phase = "lunar";
+    sim.body = "moon";
+    sim.tugActivated = false;
+    activateTug(sim);
+    sim.upper.prop = sim.upper.propMax;
+    sim.enginesLit = true;
+    sim.throttle = 0;
+    sim.tliBurning = true;
+    sim.lunarApproachDone = true;
+    sim.moonLanded = false;
+    sim.moonTouchdownAt = 0;
+    sim.homebound = false;
+    const altM = 30_000;
+    sim.x = MOON_A + MOON_R + altM;
+    sim.y = 0;
+    sim.vx = -600;
+    sim.vy = 0;
+    sim.heading = 0;
+    sim.omega = 0;
+    sim.peakAlt = 0;
+    sim.peakSpeed = 600;
+    sim.objective = "Practice · Moon landing burn";
+    sim.apStatus = sim.auto ? "landing burn" : "";
+    snapPracticeCamera(sim, 260_000);
+    event(sim, "PRACTICE · LUNAR BURN");
+    return;
+  }
+
+  beginSpacewalk(sim);
+  const step = id === "eva-antenna" || id === "repair-far" ? 1 : 0;
+  const gap = id === "capture-grapple" ? 120 : id.startsWith("repair") ? 40 : 30;
+  sim.evaPhase = "out";
+  sim.evaStep = step;
+  sim.evaHold = 0;
+  placeEvaGoal(sim);
+  const td = Math.hypot(sim.tgtOx, sim.tgtOy) || 1;
+  const along = Math.max(8, td - gap);
+  sim.evaOx = (sim.tgtOx / td) * along;
+  sim.evaOy = (sim.tgtOy / td) * along;
+  sim.evaRvx = sim.tgtRvx;
+  sim.evaRvy = sim.tgtRvy;
+  sim.evaOmega = 0;
+  syncEva(sim);
+  sim.evaHeading = Math.atan2(sim.tgtOy - sim.evaOy, sim.tgtOx - sim.evaOx);
+  sim.objective =
+    id === "eva-bag"
+      ? "1/3  Tool bag"
+      : id === "eva-antenna"
+        ? "2/3  Antenna"
+        : id === "capture-grapple"
+          ? "1/2  Match the derelict"
+          : id === "repair-near"
+            ? "1/3  Near panel"
+            : "2/3  Far panel";
+  const zoom = id === "capture-grapple" ? 700 : id.startsWith("repair") ? 380 : 300;
+  sim.cam.x = sim.evaX;
+  sim.cam.y = sim.evaY;
+  sim.cam.vis = zoom;
+  sim.cam.zoomVis = zoom;
+  sim.cam.zoomMul = zoom / 310;
+  sim.cam.roll = 0;
+  event(sim, "PRACTICE");
 }
 
 function camDefaultVis(follow: FollowId): number {
@@ -2729,6 +2880,7 @@ export function snapshot(sim: Sim): HudSnapshot {
     fuelName,
     fuelFrac,
     mission: sim.config.mission,
+    practice: sim.practice,
     objective: sim.objective,
     body: sim.body,
     apStatus: sim.apStatus,

@@ -53,6 +53,7 @@ import {
   type Quality,
 } from "@/game/settings";
 import { coachActive, nextLesson, type CoachLesson } from "@/game/coach";
+import { practiceLabel, practiceStartsFor, type PracticeDef } from "@/game/practice";
 import {
   ACHIEVEMENTS,
   exportProfileJson,
@@ -82,6 +83,7 @@ import type {
   HudSnapshot,
   MissionConfig,
   PayloadId,
+  PracticeId,
   Recovery,
   ScenarioId,
   TankSize,
@@ -242,6 +244,11 @@ export function LaunchSim() {
     }
     if (recordedRef.current) return;
     recordedRef.current = true;
+    if (hud.practice) {
+      setLastScore(null);
+      setNewAchievements([]);
+      return;
+    }
     const result = recordFlight(profile, hud, opts.difficulty, opts.gameMode, telemetryRef.current);
     setProfile(result.profile);
     setLastScore(result.score);
@@ -262,6 +269,20 @@ export function LaunchSim() {
   const showCoach = coachAsk === true || (coachAsk !== false && autoCoach);
   const toggleCoach = () => setCoachAsk(showCoach ? false : true);
   const liveLesson = hud ? nextLesson(hud) : null;
+
+  const startPractice = (id: PracticeId) => {
+    setLastScore(null);
+    setNewAchievements([]);
+    telemetryRef.current = [];
+    setCoachLog([]);
+    setCoachIdx(0);
+    setCoachPinned(false);
+    setCoachAsk(null);
+    setStayFlying(false);
+    setSheetOpen(false);
+    setHudSlim(true);
+    gameRef.current?.practice(id);
+  };
 
   useEffect(() => {
     if (!showCoach || !liveLesson) return;
@@ -326,6 +347,7 @@ export function LaunchSim() {
           coachOn={showCoach}
           coachLesson={hud ? nextLesson(hud) : null}
           onAskCoach={toggleCoach}
+          onPractice={startPractice}
           onLaunch={() => {
             if (opts.gameMode === "career" && profile.cores < specOf(config).cores) return;
             const price = stackPrice(config);
@@ -442,7 +464,7 @@ export function LaunchSim() {
           achievements={newAchievements}
           telemetry={telemetryRef.current}
           nextMission={
-            ended.success
+            ended.success && !hud.practice
               ? (() => {
                   const nxt = nextMissionId(hud.mission) ?? nextSpacewalk(hud.mission);
                   if (!nxt) return null;
@@ -450,8 +472,12 @@ export function LaunchSim() {
                 })()
               : null
           }
-          onStay={ended.success ? () => setStayFlying(true) : undefined}
+          onStay={ended.success && !hud.practice ? () => setStayFlying(true) : undefined}
           onAgain={() => {
+            if (hud.practice) {
+              startPractice(hud.practice);
+              return;
+            }
             setStayFlying(false);
             gameRef.current?.reset();
             setSheetOpen(false);
@@ -495,6 +521,7 @@ function Hangar({
   onProfileChange,
   onLaunch,
   onQuickWalk,
+  onPractice,
   coachOn,
   coachLesson,
   onAskCoach,
@@ -509,6 +536,7 @@ function Hangar({
   onProfileChange: (profile: PilotProfile) => void;
   onLaunch: () => void;
   onQuickWalk: () => void;
+  onPractice: (id: PracticeId) => void;
   coachOn: boolean;
   coachLesson: CoachLesson | null;
   onAskCoach: () => void;
@@ -575,6 +603,7 @@ function Hangar({
       ? `Need ${formatMoney(yard - profile.credits)}`
       : "Launch";
   const spacewalk = isSpacewalkMission(config.mission);
+  const practiceStarts = practiceStartsFor(config.mission);
   const summary = [
     MISSIONS[config.mission].name,
     VEHICLES[config.vehicle].name,
@@ -633,6 +662,19 @@ function Hangar({
                 >
                   Quick walk
                 </Button>
+              )}
+              {practiceStarts.length > 0 && (
+                <div className="rounded-lg border border-border bg-surface px-2.5 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] tracking-[0.16em] text-subtle uppercase">
+                      Practice starts
+                    </span>
+                    <span className="font-mono text-[10px] text-subtle">Not recorded</span>
+                  </div>
+                  <div className="mt-1.5">
+                    <PracticeButtons starts={practiceStarts} onPick={onPractice} />
+                  </div>
+                </div>
               )}
               <div className="grid grid-cols-2 gap-2">
                 <Button
@@ -879,6 +921,14 @@ function Hangar({
                 ))}
               </ol>
             </div>
+            {practiceStarts.length > 0 && (
+              <Field
+                label="Practice starts"
+                hint="Start near a hard step. Practice flights do not go in your record and do not use cores."
+              >
+                <PracticeButtons starts={practiceStarts} onPick={onPractice} detailed />
+              </Field>
+            )}
             <Field label="Vehicle" hint={config.vehicle === "custom" ? `Yard price ${formatMoney(yard)}. Paid when you launch. Company rockets are free.` : VEHICLES[config.vehicle].blurb}>
               <Tiles
                 value={config.vehicle}
@@ -1149,6 +1199,36 @@ function Tiles<T extends string>({
   );
 }
 
+function PracticeButtons({
+  starts,
+  onPick,
+  detailed = false,
+}: {
+  starts: PracticeDef[];
+  onPick: (id: PracticeId) => void;
+  detailed?: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {starts.map((p) => (
+        <button
+          key={p.id}
+          type="button"
+          onClick={() => onPick(p.id)}
+          className="min-h-10 flex-1 rounded-md border border-border bg-bg px-2.5 py-2 text-left text-xs font-medium text-fg"
+        >
+          <span className="block">{p.title}</span>
+          {detailed && (
+            <span className="mt-0.5 block font-mono text-[10px] font-normal leading-snug text-subtle">
+              {p.detail}
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Hud({
   hud,
   muted,
@@ -1226,6 +1306,11 @@ function Hud({
           <div className="mt-1 max-w-[14rem] text-xs leading-snug text-muted">
             {hud.objective}
           </div>
+          {hud.practice && (
+            <div className="mt-1 max-w-[14rem] font-mono text-[10px] tracking-wide text-accent uppercase">
+              Practice · {practiceLabel(hud.practice)}
+            </div>
+          )}
           {hud.scenario !== "nominal" && (
             <div className={cn("mt-1.5 flex max-w-[14rem] items-center gap-1.5 font-mono text-[10px] tracking-wide uppercase", hud.scenarioActive ? "text-danger" : "text-accent")}>
               <AlertTriangle className="size-3" />
@@ -1238,7 +1323,7 @@ function Hud({
               Contract · {CONTRACTS[hud.contractId].name}
             </div>
           )}
-          {opts.difficulty !== "sim" && (
+          {opts.difficulty !== "sim" && !hud.practice && (
             <>
               <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2" title="Mission completion">
                 <div
@@ -1857,10 +1942,15 @@ function EndCard({
               : "font-mono text-xs tracking-[0.18em] text-danger uppercase"
           }
         >
-          {end.success ? "Mission" : "Failure"}
+          {hud.practice ? "Practice run" : end.success ? "Mission" : "Failure"}
         </p>
         <h2 className="mt-2 text-2xl font-semibold tracking-[-0.03em]">{end.title}</h2>
         <p className="mt-2 text-sm leading-relaxed text-muted">{end.detail}</p>
+        {hud.practice && (
+          <p className="mt-2 font-mono text-xs leading-relaxed text-subtle">
+            Practice flights do not go in your record. No XP, credits, or cores are used.
+          </p>
+        )}
         {!end.success && (
           <p className="mt-2 font-mono text-xs text-subtle">
             Last callout · {hud.event} · MET {fmtMet(hud.met)}
@@ -1896,10 +1986,14 @@ function EndCard({
           <Stat label="Peak speed" value={fmtSpeed(hud.peakSpeed)} />
           <Stat label="Max-Q" value={`${(hud.maxQ / 1000).toFixed(1)} kPa`} />
           <Stat label="Fuel left" value={`${Math.max(0, Math.round(hud.fuelFrac * 100))}%`} />
-          <Stat
-            label="Recovered"
-            value={end.landingGoal ? `${end.landings}/${end.landingGoal}` : "expend"}
-          />
+          {hud.practice ? (
+            <Stat label="Record" value="Not saved" />
+          ) : (
+            <Stat
+              label="Recovered"
+              value={end.landingGoal ? `${end.landings}/${end.landingGoal}` : "expend"}
+            />
+          )}
           <Stat label="MET" value={fmtMet(hud.met)} />
         </div>
         {telemetry.length > 2 && <TelemetryReview points={telemetry} />}
@@ -1924,7 +2018,7 @@ function EndCard({
               onClick={onAgain}
             >
               <RotateCcw />
-              Fly again
+              {hud.practice ? "Practice again" : "Fly again"}
             </Button>
             <Button className="min-h-12 w-full" size="lg" variant="secondary" onClick={onHangar}>
               <House />
