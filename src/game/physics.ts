@@ -24,12 +24,6 @@ export function radialHeading(x: number, y: number): number {
   return Math.atan2(y, x);
 }
 
-/** Unit east (along-track, +X at the pad). */
-export function eastVec(x: number, y: number): [number, number] {
-  const r = Math.hypot(x, y) || 1;
-  return [y / r, -x / r];
-}
-
 export function density(h: number): number {
   if (h <= 0) return 1.225;
   if (h > 140_000) return 0;
@@ -124,11 +118,6 @@ export function pointToward(
   toY: number,
 ): number {
   return Math.atan2(toY - fromY, toX - fromX);
-}
-
-export function suicideDist(speed: number, thrustAcc: number, g: number): number {
-  const net = Math.max(0.4, thrustAcc - g);
-  return (speed * speed) / (2 * net);
 }
 
 export function heatFlux(rho: number, speed: number): number {
